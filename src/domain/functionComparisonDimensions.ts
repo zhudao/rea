@@ -64,7 +64,7 @@ export const compareDimensions = (
     ),
     compareComments(left, right, context),
     compareCalls(left, right, relationships.calls, context),
-    compareReferences(relationships.references, context),
+    relationshipDimension("references", relationships.references, context),
     compareStringsAndNames(left, right, context),
     compareCfg(left, right, context),
   ].map((result) => {
@@ -486,24 +486,24 @@ const groupStringsByOffset = (
   return groups;
 };
 
-const compareReferences = (
+const relationshipDimension = (
+  dimension: "calls" | "references",
   compared: FunctionRelationshipComparison,
   context: ComparisonContext,
+  limitations?: readonly string[],
+  limited = false,
 ): FunctionDimension => {
-  if (compared.status === "unknown")
+  if (limited || compared.status === "unknown")
     return unresolvedDimension({
-      dimension: "references",
+      dimension,
       links: context.links,
       leftCount: compared.leftCount,
       rightCount: compared.rightCount,
-      limitations: compared.limitations,
+      limitations: limitations ?? compared.limitations,
     });
-  return dimensionResult({
-    dimension: "references",
-    ...compared,
-    ...context,
-    textDelta: null,
-  });
+  const input = { dimension, ...compared, ...context, textDelta: null };
+  if (limitations !== undefined) input.limitations = limitations;
+  return dimensionResult(input);
 };
 
 const compareIdentity = (
@@ -563,38 +563,19 @@ const compareCalls = (
           right.callDiscoveryStatus === "complete"
         ? "complete"
         : "unknown";
-  if (coverageLimitations.length > 0)
-    return {
-      ...unresolvedDimension({
-        dimension: "calls",
-        links: context.links,
-        leftCount: comparison.leftCount,
-        rightCount: comparison.rightCount,
-        limitations: [...coverageLimitations, ...coverageDiagnostics],
-      }),
-      discovery_status,
-    };
-  if (comparison.status === "unknown")
-    return {
-      ...unresolvedDimension({
-        dimension: "calls",
-        links: context.links,
-        leftCount: comparison.leftCount,
-        rightCount: comparison.rightCount,
-        limitations: [...comparison.limitations, ...coverageDiagnostics],
-      }),
-      discovery_status,
-    };
-  return {
-    ...dimensionResult({
-      dimension: "calls",
-      ...comparison,
-      ...context,
-      textDelta: null,
-      limitations: [...comparison.limitations, ...coverageDiagnostics],
-    }),
-    discovery_status,
-  };
+  const limited = coverageLimitations.length > 0;
+  const limitations = [
+    ...(limited ? coverageLimitations : comparison.limitations),
+    ...coverageDiagnostics,
+  ];
+  const result = relationshipDimension(
+    "calls",
+    comparison,
+    context,
+    limitations,
+    limited,
+  );
+  return { ...result, discovery_status };
 };
 
 const compareCfg = (

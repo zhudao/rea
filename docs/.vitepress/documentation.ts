@@ -80,6 +80,11 @@ export const documentationSections = [
         route: "/dwarf-units",
       },
       {
+        text: "Native toolchain identification",
+        source: "guides/native/native-toolchain.md",
+        route: "/native-toolchain",
+      },
+      {
         text: "Offline binary diagnostics",
         source: "guides/native/binary-diagnostics.md",
         route: "/binary-diagnostics",
@@ -455,6 +460,16 @@ export const documentationSections = [
       guideAtRoute("UnityFS AssetBundle archives", "/unityfs"),
       guideAtRoute("iNES containers", "/ines-containers"),
       {
+        text: "Game Boy ROMs",
+        source: "guides/firmware/game-boy-roms.md",
+        route: "/game-boy-roms",
+      },
+      {
+        text: "Game Boy Advance ROMs",
+        source: "guides/firmware/gba-roms.md",
+        route: "/gba-roms",
+      },
+      {
         text: "Nintendo DS ROMs",
         source: "guides/firmware/nds-roms.md",
         route: "/nds-roms",
@@ -470,6 +485,11 @@ export const documentationSections = [
         route: "/n64-roms",
       },
       {
+        text: "PlayStation executables",
+        source: "guides/firmware/psx-exe.md",
+        route: "/psx-exe",
+      },
+      {
         text: "Flash SWF files",
         source: "guides/artifacts/swf-artifacts.md",
         route: "/swf-artifacts",
@@ -478,6 +498,11 @@ export const documentationSections = [
         text: "Unix ar archives",
         source: "guides/artifacts/ar-archives.md",
         route: "/ar-archives",
+      },
+      {
+        text: "MetaTrader compiled programs (EX4 and EX5)",
+        source: "guides/artifacts/mql-programs.md",
+        route: "/mql-programs",
       },
       guideAtRoute("WeChat mini-program wxapkg archives", "/wxapkg"),
       guideAtRoute("macOS flat installer packages", "/macos-pkg"),
