@@ -44,6 +44,8 @@ export const jsonByteLength = (
   value: unknown,
   maximum = Number.POSITIVE_INFINITY,
 ): number => {
+  const text = scalarText(value);
+  if (text !== undefined) return Buffer.byteLength(text, "utf8");
   let bytes = 0;
   for (const part of jsonParts(value)) {
     bytes += Buffer.byteLength(part, "utf8");
@@ -53,6 +55,8 @@ export const jsonByteLength = (
 };
 
 export const jsonTextCodeUnits = (value: unknown): number => {
+  const text = scalarText(value);
+  if (text !== undefined) return text.length;
   let length = 0;
   for (const part of jsonParts(value)) length += part.length;
   return length;
