@@ -1,6 +1,7 @@
 import { constants, zstdCompressSync } from "node:zlib";
 
 import { ReportersMap } from "vitest/node";
+import { packRanges } from "./coverage-ranges.mjs";
 
 function encode(value) {
   return zstdCompressSync(JSON.stringify(value), {
@@ -10,10 +11,12 @@ function encode(value) {
 
 function denseValues(counts) {
   if (!counts || typeof counts !== "object" || Array.isArray(counts)) return;
-  const values = [];
-  for (const key of Object.keys(counts)) {
-    if (key !== String(values.length) || counts[key] === undefined) return;
-    values.push(counts[key]);
+  const values = Object.keys(counts);
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] !== String(i)) return;
+    const value = counts[i];
+    if (value === undefined) return;
+    values[i] = value;
   }
   return values;
 }
@@ -28,10 +31,27 @@ function denseTables(statements, functions, branches) {
 function packLocations(map) {
   if (typeof map.path !== "string" || Object.keys(map).length !== 4) return map;
   const tables = denseTables(map.statementMap, map.fnMap, map.branchMap);
-  return tables ? [map.path, ...tables] : map;
+  return tables && packRanges(tables) ? [map.path, ...tables] : map;
+}
+
+function blobProjects(projects) {
+  const servers = new Set();
+  return projects.map((project) => {
+    if (servers.has(project.vite))
+      return Object.create(project, { vite: { value: { environments: {} } } });
+    servers.add(project.vite);
+    return project;
+  });
 }
 
 export default class CoverageBlobReporter extends ReportersMap.blob {
+  onInit(ctx) {
+    super.onInit(
+      Object.create(ctx, {
+        projects: { get: () => blobProjects(ctx.projects) },
+      }),
+    );
+  }
   onCoverage(coverage) {
     const files = coverage.toJSON();
     const counters = Object.create(null);
@@ -46,6 +66,6 @@ export default class CoverageBlobReporter extends ReportersMap.blob {
         .sort()
         .map((name) => [name, locations[name]]),
     );
-    super.onCoverage(`v5:${encode(maps)}:${encode(counters)}`);
+    super.onCoverage(`v8:${encode(maps)}:${encode(counters)}`);
   }
 }
