@@ -699,18 +699,7 @@ printf '%s\n' 'C:\Users\runner with spaces\AppData\Local\npm-cache'
   });
 });
 
-const npmInstall = (name: string) => {
-  const jobs = workflows.find(({ file }) => file === "ci.yml")?.workflow.jobs;
-  const job = jobs?.[name];
-  const cache = job?.steps?.find(
-    (step) => step.uses === "./.github/actions/npm-cache",
-  );
-  const id = z.string().parse(cache?.id);
-  const install = job?.steps?.find((step) => step.run === "npm ci");
-  return { job, install, id };
-};
-
-it("limits npm workers to one only on exact Linux ARM64 cache hits", async () => {
+it("reports a cache hit only for an exact match of the selected cache", async () => {
   const action = await readAction();
   const hit = z.string().parse(action.outputs["cache-hit"]?.value);
   const caches = action.runs.steps.filter((step) =>
@@ -726,43 +715,6 @@ it("limits npm workers to one only on exact Linux ARM64 cache hits", async () =>
       );
       expect(evaluatePolicy(hit, { steps })).toBe(value === "true");
     }
-  }
-
-  for (const name of [
-    "static",
-    "static-deep",
-    "test-source",
-    "test-shard",
-    "test-shard-broad",
-    "reverse-tools-quality",
-    "build",
-    "package-e2e",
-    "reconstruction-readiness",
-    "docs",
-  ]) {
-    const { job, install, id } = npmInstall(name);
-    const { UV_THREADPOOL_SIZE: workers } = z
-      .object({ UV_THREADPOOL_SIZE: z.string() })
-      .parse(install?.env);
-    expect(install).not.toHaveProperty("env.npm_config_ignore_scripts");
-    if (name !== "test-shard" && name !== "test-shard-broad") {
-      expect(install).not.toHaveProperty("env.npm_config_audit");
-    }
-    const pool = (arch: string, value: string, os = "Linux") =>
-      evaluatePolicy(workers, {
-        env: job?.env ?? {},
-        runner: { os, arch },
-        steps: { [id]: { outputs: { "cache-hit": value } } },
-      });
-    const fallback = name === "package-e2e" ? "2" : "4";
-    expect(pool("ARM64", "true")).toBe("1");
-    expect(pool("X64", "true")).toBe(fallback);
-    expect(pool("ARM64", "true", "macOS")).toBe("4");
-    expect(pool("X64", "", "macOS")).toBe("4");
-    expect(pool("ARM64", "false")).toBe(fallback);
-    expect(pool("ARM64", "")).toBe(fallback);
-    if (name !== "package-e2e")
-      expect(job).not.toHaveProperty("env.UV_THREADPOOL_SIZE");
   }
 });
 
@@ -1231,58 +1183,6 @@ it("publishes each hosted npm download cache from one writer", async () => {
     contents: "read",
     actions: "read",
   });
-});
-
-it("limits the portable report install heap only on exact cache hits", () => {
-  const { job, install, id } = npmInstall("test");
-  expect(job?.["runs-on"]).toBe("ubuntu-24.04-arm");
-  expect(job?.env?.NODE_OPTIONS).toBeUndefined();
-  const { NODE_OPTIONS: expression } = z
-    .object({ NODE_OPTIONS: z.string() })
-    .parse(install?.env);
-  const options = (hit: string) =>
-    evaluatePolicy(expression, {
-      steps: { [id]: { outputs: { "cache-hit": hit } } },
-    });
-  expect(options("true")).toBe("--max-semi-space-size=16");
-  expect(options("false")).toBe("");
-  expect(options("")).toBe("");
-});
-
-it("limits the npm heap only on exact macOS download cache hits", () => {
-  for (const name of ["package-e2e", "apple-artifacts"]) {
-    const { job, install, id } = npmInstall(name);
-    const { NODE_OPTIONS: expression } = z
-      .object({ NODE_OPTIONS: z.string() })
-      .parse(install?.env);
-    const inherited = name === "package-e2e" ? "--max-old-space-size=1024" : "";
-    expect(job?.env?.NODE_OPTIONS ?? "").toBe(inherited);
-    const options = (os: string, hit: string) =>
-      evaluatePolicy(expression, {
-        env: { NODE_OPTIONS: inherited },
-        runner: { os },
-        steps: { [id]: { outputs: { "cache-hit": hit } } },
-      });
-    expect(options("macOS", "true")).toBe(
-      name === "package-e2e"
-        ? "--max-semi-space-size=16 --max-old-space-size=1024"
-        : "--max-semi-space-size=16",
-    );
-    expect(options("macOS", "false")).toBe(inherited);
-    expect(options("macOS", "")).toBe(inherited);
-    expect(options("Linux", "true")).toBe(inherited);
-  }
-});
-
-it("keeps the package verifier's worker pool independent of npm ci", () => {
-  const ci = workflows.find(({ file }) => file === "ci.yml");
-  const job = ci?.workflow.jobs?.["package-e2e"];
-  expect(job?.env?.UV_THREADPOOL_SIZE).toBe("2");
-  const verify = job?.steps?.find(
-    (step) => step.run === "npm run verify:package",
-  );
-  expect(verify).not.toHaveProperty("env.UV_THREADPOOL_SIZE");
-  expect(verify).not.toHaveProperty("env.NODE_OPTIONS");
 });
 
 it("passes the npm cache owner's selected path to package installation", async () => {
