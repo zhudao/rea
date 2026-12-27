@@ -166,7 +166,9 @@ export const documentationSections = [
         "/pe-unwind-ranges",
         "guides/native/",
       ),
+      guideAtRoute("MFC classes", "/mfc-classes", "guides/native/"),
       guideAtRoute("PE overlay", "/pe-overlay", "guides/native/"),
+      guideAtRoute("Qt resources", "/qt-resources", "guides/native/"),
       guideAtRoute(
         "Amiga Hunk executables",
         "/amiga-hunk-executables",
@@ -320,6 +322,11 @@ export const documentationSections = [
         "guides/apple/",
       ),
       guideAtRoute("Apple IPS crash reports", "/apple-ips"),
+      guideAtRoute(
+        "Apple privacy manifests",
+        "/privacy-manifests",
+        "guides/apple/",
+      ),
       guideAtRoute(
         "Apple provisioning profiles",
         "/provisioning-profiles",
@@ -514,6 +521,12 @@ export const documentationSections = [
         "guides/artifacts/",
       ),
       guideAtRoute("Godot PCK archives", "/godot-pck"),
+      guideAtRoute(
+        "Java Card CAP files",
+        "/java-card-cap",
+        "guides/artifacts/",
+      ),
+      guideAtRoute("Ren'Py archives", "/renpy-archives", "guides/artifacts/"),
       guideAtRoute("UnityFS AssetBundle archives", "/unityfs"),
       guideAtRoute("iNES containers", "/ines-containers"),
       guideAtRoute("Game Boy ROMs", "/game-boy-roms", "guides/firmware/"),
