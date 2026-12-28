@@ -772,6 +772,36 @@ it("keeps custom XML elements separate from VSIX metadata and assets", async () 
   ]);
 });
 
+it("reports conflicting VSIX property values even when the first agrees with package.json", async () => {
+  const report = await inspect({
+    vsixmanifest: defaultVsixManifest.replace(
+      "</Properties>",
+      `<Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.90.0"/>
+       <Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.91.0"/>
+       <Property Id="Microsoft.VisualStudio.Code.ExtensionDependencies" Value="extra.dep"/>
+       <Property Id="Microsoft.VisualStudio.Code.ExtensionPack" Value="demo.pack-a"/>
+       <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value=""/>
+       </Properties>`,
+    ),
+  });
+  expect(report.engine).toMatchObject({
+    vsixmanifest: "^1.74.0",
+    disagreement: false,
+  });
+  expect(report.extension_dependencies).toMatchObject({
+    vsixmanifest: ["other.dep"],
+    disagreement: false,
+  });
+  expect(
+    report.limitations.filter((line) => line.includes("conflicting values")),
+  ).toEqual([
+    expect.stringContaining("Microsoft.VisualStudio.Code.Engine"),
+    expect.stringContaining(
+      "Microsoft.VisualStudio.Code.ExtensionDependencies",
+    ),
+  ]);
+});
+
 it("inventories a package whose vsixmanifest is not well-formed XML", async () => {
   const bytes = await vsixPackageMalformedManifestFixture();
   const report = await parseReport(bytes);
@@ -1161,54 +1191,39 @@ it("lists an oversize interesting member without a digest", async () => {
   );
 });
 
-it("keeps an oversize mode-executable member in the executable inventory", async () => {
-  const helper = new Uint8Array(2048);
-  const report = await inspect(
-    {
-      extraBinaryMembers: { "extension/bin/server": helper },
-      binaryMemberModes: { "extension/bin/server": 0o100755 },
-    },
-    { max_member_bytes: 16 },
-  );
-  expect(report.interesting_members).toContainEqual({
-    path: "extension/bin/server",
-    kind: "executable",
-    bytes: helper.length,
-    sha256: null,
-    classification: "inferred",
-  });
-  expect(
-    report.contents.find((member) => member.path === "extension/bin/server")
-      ?.kind,
-  ).toBe("executable");
-  expect(report.member_kind_counts.executable).toBe(1);
-  expect(report.limitations).toContain(
-    VSIX_LIMITATIONS.memberOversize("extension/bin/server", 16),
-  );
-});
-
-it("keeps a read mode-executable member with no known magic in the executable inventory", async () => {
-  const helper = new Uint8Array(2048);
-  const report = await inspect(
-    {
-      extraBinaryMembers: { "extension/bin/server": helper },
-      binaryMemberModes: { "extension/bin/server": 0o100755 },
-    },
-    { max_member_bytes: 4096 },
-  );
-  expect(report.interesting_members).toContainEqual({
-    path: "extension/bin/server",
-    kind: "executable",
-    bytes: helper.length,
-    sha256: digestOf(helper),
-    classification: "inferred",
-  });
-  expect(
-    report.contents.find((member) => member.path === "extension/bin/server")
-      ?.kind,
-  ).toBe("executable");
-  expect(report.member_kind_counts.executable).toBe(1);
-});
+it.each([
+  ["an oversize", 16],
+  ["a read", 4096],
+])(
+  "keeps %s mode-executable member with no known magic in the executable inventory",
+  async (_name, limit) => {
+    const helper = new Uint8Array(2048);
+    const report = await inspect(
+      {
+        extraBinaryMembers: { "extension/bin/server": helper },
+        binaryMemberModes: { "extension/bin/server": 0o100755 },
+      },
+      { max_member_bytes: limit },
+    );
+    expect(report.interesting_members).toContainEqual({
+      path: "extension/bin/server",
+      kind: "executable",
+      bytes: helper.length,
+      sha256: limit < helper.length ? null : digestOf(helper),
+      classification: "inferred",
+    });
+    expect(
+      report.contents.find((member) => member.path === "extension/bin/server")
+        ?.kind,
+    ).toBe("executable");
+    expect(report.member_kind_counts.executable).toBe(1);
+    expect(
+      report.limitations.includes(
+        VSIX_LIMITATIONS.memberOversize("extension/bin/server", limit),
+      ),
+    ).toBe(limit < helper.length);
+  },
+);
 
 it("does not infer an executable from an unread symlink's mode", async () => {
   const target = new Uint8Array(2048);
@@ -1699,6 +1714,9 @@ it.each(mainCases)(
 it.each([
   { browser: "web", members: ["web", "web.js"], selected: "web.js" },
   { browser: "web", members: ["web"], selected: null },
+  { browser: "web/", members: ["web.js"], selected: null },
+  { browser: "web/", members: ["web.js", "web/.js"], selected: "web/.js" },
+  { browser: "web.mjs/", members: ["web.mjs"], selected: null },
   { browser: "web.mjs", members: ["web.mjs.js"], selected: null },
   { browser: "web.mjs", members: ["web.mjs"], selected: "web.mjs" },
 ])(
@@ -1716,6 +1734,27 @@ it.each([
     expect(report.entry_points.browser).toEqual({
       path: `extension/out/${selected ?? browser}`,
       present: selected !== null,
+    });
+  },
+);
+
+it.each([
+  { browser: ".", path: "extension", present: false },
+  { browser: "./out/..", path: "extension", present: false },
+  { browser: "./", path: "extension/.js", present: true },
+])(
+  "resolves browser $browser within the extension directory",
+  async ({ browser, path, present }) => {
+    const report = await inspect({
+      packageJson: JSON.stringify({ ...basePackageJsonFields(), browser }),
+      extraMembers: {
+        "extension.js": "/* fixture */",
+        "extension/.js": "/* fixture */",
+      },
+    });
+    expect(report.entry_points.browser).toEqual({
+      path,
+      present,
     });
   },
 );

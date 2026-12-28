@@ -160,6 +160,24 @@ const readChangedTests = (repository, head, files) => {
   );
 };
 
+const testSelectionSnapshot = (repository, list) => {
+  const batches = [];
+  return {
+    list,
+    read(paths) {
+      const sources = repository.readFiles("HEAD", paths);
+      batches.push(sources);
+      return sources;
+    },
+    selectedSource: (path) => {
+      const source = batches.find((batch) => batch.has(path))?.get(path);
+      if (source === undefined)
+        throw new Error(`Missing selected test source: ${path}`);
+      return [path, source];
+    },
+  };
+};
+
 const gatedTestCandidates = (sources, mayGateTest) => [
   ...new Set(
     sources.filter(([, source]) => mayGateTest(source)).map(([file]) => file),
@@ -482,38 +500,59 @@ export function planChanges(request, repository) {
     if (event === "schedule") selected.code = true;
   }
   selected.runtime ||= selected.package;
+  let checkedOutFiles;
+  const listCheckedOutFiles = () =>
+    (checkedOutFiles ??= repository.listFiles("HEAD", []));
+  const snapshot = testSelectionSnapshot(repository, listCheckedOutFiles);
+  const testSelection = planTestSelection({
+    files,
+    event,
+    tier,
+    code: selected.code,
+    snapshot,
+  });
+  const fastPullRequest = event === "pull_request" && tier === "fast";
+  const selectedTestsOnly =
+    fastPullRequest &&
+    testSelection.mode === "selected" &&
+    files.length > 0 &&
+    files.every(
+      (path) => changedTests.has(path) && testSelection.files.includes(path),
+    );
+  const packageTestsOnly =
+    selected.package &&
+    selectedTestsOnly &&
+    !testSelection.files.includes(
+      "tests/evaluation/package/nativeAotDiagnostics.test.ts",
+    );
+  if (packageTestsOnly)
+    reasons.push(
+      "Selected tests only, keeping Linux x64 and Windows installed package checks",
+    );
   const linux = { os: "ubuntu-latest", platform: "linux", architecture: "x64" };
   const intel =
     tier === "full"
       ? [{ os: "macos-15-intel", platform: "darwin", architecture: "x64" }]
       : [];
   const matrix = {
-    include: selected.package
-      ? [
-          linux,
-          { os: "ubuntu-24.04-arm", platform: "linux", architecture: "arm64" },
-          { os: "macos-15", platform: "darwin", architecture: "arm64" },
-          ...intel,
-        ]
-      : [linux],
+    include:
+      selected.package && !packageTestsOnly
+        ? [
+            linux,
+            {
+              os: "ubuntu-24.04-arm",
+              platform: "linux",
+              architecture: "arm64",
+            },
+            { os: "macos-15", platform: "darwin", architecture: "arm64" },
+            ...intel,
+          ]
+        : [linux],
   };
-  let checkedOutFiles;
-  const listCheckedOutFiles = () =>
-    (checkedOutFiles ??= repository.listFiles("HEAD", []));
-  const testSelection = planTestSelection({
-    files,
-    event,
-    tier,
-    code: selected.code,
-    snapshot: {
-      list: listCheckedOutFiles,
-      read: (paths) => repository.readFiles("HEAD", paths),
-    },
-  });
   const selectedSources =
     testSelection.mode === "selected"
-      ? repository.readFiles("HEAD", testSelection.files)
-      : new Map();
+      ? testSelection.files.map(snapshot.selectedSource)
+      : [];
   const candidateSources = [...changedTests, ...selectedSources];
   const appleCandidates = selected.apple
     ? []
@@ -530,7 +569,6 @@ export function planChanges(request, repository) {
     reasons.push(
       `Affected Windows test candidates: ${windowsTestFiles.length}`,
     );
-  const fastPullRequest = event === "pull_request" && tier === "fast";
   const typedLintFiles =
     fastPullRequest && (selected.code || selected.website)
       ? selectTypedLintFiles(files, listCheckedOutFiles)
@@ -554,16 +592,13 @@ export function planChanges(request, repository) {
         ? appleCandidates
         : [],
     appleSuites:
-      selected.apple &&
-      fastPullRequest &&
-      testSelection.mode === "selected" &&
-      files.every(
-        (path) =>
-          path.endsWith(".test.ts") && testSelection.files.includes(path),
-      )
-        ? ["selected"]
-        : ["tests", "formats"],
+      selected.apple && selectedTestsOnly ? ["selected"] : ["tests", "formats"],
     windowsTestFiles,
+    windowsSuites: !selected.package
+      ? ["capabilities"]
+      : packageTestsOnly
+        ? ["capabilities", "package", "typecheck"]
+        : ["capabilities", "package", "portable", "typecheck"],
     testShards: testShards(tier, testSelection),
     typedLintFiles,
   };
