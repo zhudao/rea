@@ -638,6 +638,7 @@ it("keeps coverage and selected test sources while retaining complete failure di
     "package-lock.json",
     "scripts/ci/coverage-files-reporter.mjs",
     "scripts/ci/coverage-merge-provider.mjs",
+    "scripts/ci/test-plan.mjs",
     "scripts/ci/test-report.mjs",
     "scripts/lib/cli-process-environment.mjs",
     "scripts/lib/test-projects.mjs",
@@ -930,7 +931,7 @@ it("sets ZIP compression by suite for shards and merged test results", async () 
     expect(step?.with?.["compression-level"]).toBe(compression);
   for (const [tier, test_mode, level] of [
     ["fast", "selected", 6],
-    ["fast", "full", 5],
+    ["fast", "full", 4],
     ["full", "full", 2],
   ] as const) {
     const context = { needs: { changes: { outputs: { tier, test_mode } } } };
@@ -2466,6 +2467,24 @@ it("packs ranges with inherited fields but keeps own position annotations", asyn
   expect(statements[2]).toBe(partial);
   expect(unpackRanges(tables)).toBe(true);
   expect(statements).toEqual([finite, annotated, partial]);
+});
+
+it("packs rows by their own enumerable fields in order", async () => {
+  const { packRanges, unpackRanges } =
+    await import("../../../scripts/ci/coverage-ranges.mjs");
+  const named = functionRow("named");
+  Object.setPrototypeOf(named, { skip: true });
+  const { line, ...partial } = spanned;
+  Object.setPrototypeOf(partial, { line });
+  const functions: unknown[] = [named];
+  const branches: unknown[] = [partial, { line, ...partial }];
+  const tables = [[], functions, branches];
+  const original = JSON.stringify(tables);
+  expect(packRanges(tables)).toBe(true);
+  expect(Array.isArray(functions[0])).toBe(true);
+  expect(branches[0]).not.toHaveProperty("line");
+  expect(unpackRanges(tables)).toBe(true);
+  expect(JSON.stringify(tables)).toBe(original);
 });
 
 it("restores omitted branch positions as separate objects", async () => {
